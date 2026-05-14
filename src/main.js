@@ -160,17 +160,68 @@ const scenes = {
 let activeScene = null
 let lastVisited = null
 let focusedHotspot = 'camp'
+let introVisible = sessionStorage.getItem('zackshi-entered') !== '1'
+let worldNotice = '选择地图地点，进入 ZackShi 的 AI 产品冒险档案。'
 
 const app = document.querySelector('#app')
+
+const decorZones = [
+  {
+    id: 'wildling',
+    label: '荒野小怪营地',
+    text: '危险区域 · 需求不清会召来混乱的小怪',
+    left: 86,
+    top: 76,
+    kind: 'danger',
+    glyph: '♨'
+  },
+  {
+    id: 'beastlord',
+    label: '雪岭兽王',
+    text: '警告 · 高复杂度项目，需要足够的验证与耐心',
+    left: 15,
+    top: 38,
+    kind: 'danger',
+    glyph: '♞'
+  },
+  {
+    id: 'leafling',
+    label: '叶灵彩蛋',
+    text: '叽！你发现了一个小洞察：好产品先解决一个真实场景。',
+    left: 56,
+    top: 70,
+    kind: 'secret',
+    glyph: '✣'
+  }
+]
 
 function render() {
   app.innerHTML = `
     <main class="adventure-shell ${activeScene ? 'scene-open' : 'map-open'}">
       <div class="transition-veil" aria-hidden="true"></div>
+      ${introVisible ? renderIntro() : ''}
       ${activeScene ? renderScene(scenes[activeScene]) : renderMap()}
     </main>
   `
   bindEvents()
+}
+
+function renderIntro() {
+  return `
+    <section class="intro-gate" aria-label="进入 ZackShi 的冒险地图">
+      <div class="intro-bg"></div>
+      <div class="intro-mark" aria-hidden="true">
+        <span></span>
+      </div>
+      <p class="intro-kicker">AI PM OPEN WORLD</p>
+      <h1>ZackShi</h1>
+      <p class="intro-copy">在大模型的旷野上，把不确定性炼成产品。</p>
+      <button class="intro-button" data-enter-world>
+        <span>◆</span>
+        睁开地图
+      </button>
+    </section>
+  `
 }
 
 function renderMap() {
@@ -184,14 +235,24 @@ function renderMap() {
       <div class="river-shine"></div>
       <div class="grass-wave"></div>
       <div class="map-vignette"></div>
+      <div class="light-sweep"></div>
+      <div class="map-noise"></div>
       <header class="hud-title">
         <span class="kicker">OPEN WORLD AI PM</span>
         <h1>ZackShi</h1>
         <p>AI Product Manager / AI 产品炼金术士</p>
       </header>
+      <aside class="world-brief">
+        <span>冒险日志</span>
+        <strong>苍风大陆 · 产品远征</strong>
+        <p>${worldNotice}</p>
+        <div class="brief-meter" aria-hidden="true"><i></i><i></i><i></i></div>
+      </aside>
       <div class="location-layer">
         ${sceneEntries.map(renderHotspot).join('')}
+        ${decorZones.map(renderDecorZone).join('')}
       </div>
+      <div class="map-route" aria-hidden="true"></div>
       <div class="compass-slate" aria-hidden="true">
         <span></span><span></span><span></span><span></span>
       </div>
@@ -207,6 +268,21 @@ function renderMap() {
         <button data-focus-hotspot="shrine" aria-label="翻阅旅途记录">◈</button>
       </nav>
     </section>
+  `
+}
+
+function renderDecorZone(zone) {
+  return `
+    <button
+      class="decor-zone ${zone.kind}"
+      style="--x:${zone.left}%; --y:${zone.top}%"
+      data-decor="${zone.id}"
+      aria-label="${zone.label}"
+    >
+      <span class="decor-ring"></span>
+      <span class="decor-glyph">${zone.glyph}</span>
+      <span class="decor-label">${zone.label}</span>
+    </button>
   `
 }
 
@@ -246,6 +322,11 @@ function renderScene(scene) {
           <span>${scene.subtitle}</span>
           <h2>${scene.title}</h2>
         </header>
+        <div class="scene-dock" aria-label="场景状态">
+          <span>区域 ${scene.id.toUpperCase()}</span>
+          <span>探索完成度 ${lastVisited === scene.id ? '100%' : 'NEW'}</span>
+          <span>ZackShi / LV.27</span>
+        </div>
         ${renderSceneContent(scene)}
       </div>
     </section>
@@ -336,10 +417,23 @@ function renderCareer(entries) {
 }
 
 function bindEvents() {
+  document.querySelector('[data-enter-world]')?.addEventListener('click', () => {
+    introVisible = false
+    sessionStorage.setItem('zackshi-entered', '1')
+    render()
+    requestAnimationFrame(() => updateFocus(focusedHotspot))
+  })
+
   document.querySelectorAll('[data-scene]').forEach((button) => {
     button.addEventListener('mouseenter', () => updateFocus(button.dataset.scene))
     button.addEventListener('focus', () => updateFocus(button.dataset.scene))
     button.addEventListener('click', () => openScene(button.dataset.scene))
+  })
+
+  document.querySelectorAll('[data-decor]').forEach((button) => {
+    button.addEventListener('mouseenter', () => revealDecor(button.dataset.decor))
+    button.addEventListener('focus', () => revealDecor(button.dataset.decor))
+    button.addEventListener('click', () => revealDecor(button.dataset.decor, true))
   })
 
   document.querySelectorAll('[data-focus-hotspot]').forEach((button) => {
@@ -355,8 +449,10 @@ function bindEvents() {
 
 function updateFocus(id) {
   focusedHotspot = id
+  worldNotice = scenes[id].promptLabel + '。' + scenes[id].title + '已被标记到冒险日志。'
   const prompt = document.querySelector('.investigate-prompt')
   if (prompt) {
+    prompt.classList.remove('danger', 'secret')
     prompt.querySelector('strong').textContent = scenes[id].promptLabel
     prompt.querySelector('small').textContent = scenes[id].title
   }
@@ -364,6 +460,29 @@ function updateFocus(id) {
   document.querySelectorAll('.map-hotspot').forEach((node) => {
     node.classList.toggle('focused', node.dataset.scene === id)
   })
+
+  const brief = document.querySelector('.world-brief p')
+  if (brief) brief.textContent = worldNotice
+}
+
+function revealDecor(id, sticky = false) {
+  const zone = decorZones.find((item) => item.id === id)
+  if (!zone) return
+  const prompt = document.querySelector('.investigate-prompt')
+  if (prompt) {
+    prompt.classList.toggle('danger', zone.kind === 'danger')
+    prompt.classList.toggle('secret', zone.kind === 'secret')
+    prompt.querySelector('strong').textContent = zone.label
+    prompt.querySelector('small').textContent = zone.text
+  }
+  const brief = document.querySelector('.world-brief p')
+  if (brief) brief.textContent = zone.text
+  if (sticky) {
+    setTimeout(() => {
+      updateFocus(focusedHotspot)
+      document.querySelector('.investigate-prompt')?.classList.remove('danger', 'secret')
+    }, 2200)
+  }
 }
 
 function openScene(id) {
@@ -382,7 +501,19 @@ window.addEventListener('keydown', (event) => {
   const ids = Object.keys(scenes)
   const index = ids.indexOf(focusedHotspot)
 
+  if (event.key === 'Escape' && introVisible) {
+    introVisible = false
+    sessionStorage.setItem('zackshi-entered', '1')
+    render()
+    return
+  }
   if (event.key === 'Escape' && activeScene) closeScene()
+  if (introVisible && (event.key === 'Enter' || event.key === ' ')) {
+    introVisible = false
+    sessionStorage.setItem('zackshi-entered', '1')
+    render()
+    return
+  }
   if (activeScene) return
   if (event.key === 'Enter') openScene(focusedHotspot)
   if (event.key === 'ArrowRight' || event.key === 'ArrowDown') updateFocus(ids[(index + 1) % ids.length])
